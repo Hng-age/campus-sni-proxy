@@ -8,7 +8,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$Version = "3.5.2"
+$Version = "3.5.3"
 
 # 隐藏控制台中的提权脚本偶发“动作已执行完但 PowerShell 进程不退出”，
 # 会让 GUI 的操作线程一直等待、按钮永久置灰。用硬退出规避该问题。
@@ -1496,7 +1496,7 @@ function Start-Tun {
         Refresh-WinINet
         Set-Content -Path $TunActiveFlag -Value (Get-Date).ToString("s") -Encoding ASCII
         Start-Watchdog
-        Write-Host "  [OK] 系统代理已同步指向 TUN 混合端口 127.0.0.1:$mixedPort（已启用掉线自动恢复直连守护）" -ForegroundColor Green
+        Write-Host "  [OK] 系统代理已同步指向 TUN 混合端口 127.0.0.1:$mixedPort（已启用线路掉线自动关闭 TUN 并恢复直连守护）" -ForegroundColor Green
     }
 
     Start-Sleep -Milliseconds 500

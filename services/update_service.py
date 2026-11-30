@@ -38,7 +38,7 @@ class UpdateError(RuntimeError):
 # Version helpers
 # ----------------------------------------------------------------------
 def parse_version(text):
-    """'v3.5.2' -> (3, 5, 2); empty/invalid -> ()."""
+    """'v3.5.3' -> (3, 5, 3); empty/invalid -> ()."""
     nums = re.findall(r"\d+", str(text or ""))
     return tuple(int(n) for n in nums[:4]) if nums else ()
 

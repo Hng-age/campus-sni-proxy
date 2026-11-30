@@ -1,6 +1,6 @@
 {
-  "version": "3.5.2",
-  "updated_at": "2026-11-30 20:30:00",
+  "version": "3.5.3",
+  "updated_at": "2026-11-30 19:45:46",
   "proxy_mode": "pac",
   "pac_port": 8888,
   "blocked_suffixes": [

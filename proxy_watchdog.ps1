@@ -10,6 +10,7 @@ $stateFile = Join-Path $root "state\proxy_state.json"
 $logFile = Join-Path $root "state\watchdog.log"
 $reg = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings"
 $winKey = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings\Connections"
+$tunConfigFile = Join-Path $root "tun_config.json"
 
 function Write-Log([string]$msg) {
     try {
@@ -157,8 +158,71 @@ function Test-TunAlive {
     }
 }
 
+function Get-TunSettings {
+    $s = @{ ApiPort = 19090; Server = ""; Port = 0 }
+    if (Test-Path $tunConfigFile) {
+        try {
+            $tc = Get-Content $tunConfigFile -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($tc.api_port) { $s.ApiPort = [int]$tc.api_port }
+            if ($tc.server) { $s.Server = [string]$tc.server }
+            if ($tc.port) { $s.Port = [int]$tc.port }
+        } catch { }
+    }
+    return $s
+}
+
+function Invoke-LocalApi([string]$path) {
+    $s = Get-TunSettings
+    $req = [System.Net.WebRequest]::Create(("http://127.0.0.1:{0}{1}" -f $s.ApiPort, $path))
+    $req.Proxy = $null
+    $req.Timeout = 1200
+    $resp = $req.GetResponse()
+    try {
+        $reader = New-Object System.IO.StreamReader($resp.GetResponseStream())
+        return ($reader.ReadToEnd() | ConvertFrom-Json)
+    } finally {
+        $resp.Close()
+    }
+}
+
+function Test-UpstreamLineDown {
+    # Prefer Mihomo health-check result for LAN-PROXY
+    try {
+        $p = Invoke-LocalApi "/proxies/LAN-PROXY"
+        if ($null -ne $p.alive) { return (-not [bool]$p.alive) }
+    } catch { }
+    # If health check is unavailable (e.g. select group), fall back to TCP probe
+    $s = Get-TunSettings
+    if (-not $s.Server -or $s.Port -le 0) { return $false }
+    try {
+        $client = New-Object System.Net.Sockets.TcpClient
+        $ar = $client.BeginConnect($s.Server, $s.Port, $null, $null)
+        $ok = $ar.AsyncWaitHandle.WaitOne(1500, $false) -and $client.Connected
+        $client.Close()
+        return (-not $ok)
+    } catch {
+        return $true
+    }
+}
+
+function Stop-TunCore {
+    if (Test-Path $tunPidFile) {
+        $rawPid = Get-Content $tunPidFile -Raw -ErrorAction SilentlyContinue
+        if ($rawPid -and $rawPid.Trim() -match "^\d+$") {
+            Stop-Process -Id ([int]$rawPid.Trim()) -Force -ErrorAction SilentlyContinue
+        }
+        Remove-Item $tunPidFile -Force -ErrorAction SilentlyContinue
+    }
+    $procs = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+        Where-Object { ($_.Name -like "*mihomo*") -and $_.CommandLine -like "*tun_mihomo.yaml*" }
+    foreach ($p in @($procs)) {
+        Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
+    }
+}
+
 $sniDownCount = 0
 $tunDownCount = 0
+$lineDownCount = 0
 $lastForeignLogged = ""
 
 while ((Test-Path $sniFlag) -or (Test-Path $tunFlag)) {
@@ -202,6 +266,20 @@ while ((Test-Path $sniFlag) -or (Test-Path $tunFlag)) {
     if ($hasTun) {
         if (Test-TunAlive) {
             $tunDownCount = 0
+            if (Test-UpstreamLineDown) {
+                $lineDownCount++
+                if ($lineDownCount -ge 5) {
+                    Write-Log "upstream proxy line is down; disabling TUN and restoring direct"
+                    Stop-TunCore
+                    Remove-Item $tunFlag -Force -ErrorAction SilentlyContinue
+                    if (-not (Test-Path $sniFlag)) {
+                        Restore-SystemDirect
+                    }
+                    $lineDownCount = 0
+                }
+            } else {
+                $lineDownCount = 0
+            }
         } else {
             $tunDownCount++
             if ($tunDownCount -ge 2) {
@@ -216,5 +294,6 @@ while ((Test-Path $sniFlag) -or (Test-Path $tunFlag)) {
         }
     } else {
         $tunDownCount = 0
+        $lineDownCount = 0
     }
 }
