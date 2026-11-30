@@ -196,12 +196,15 @@ class ProfileEditorDialog(QDialog):
         w = FuncWorker(lambda _p: tun_service.test_upstream_proxy(d), parent=self)
         self._workers.append(w)
 
-        def _done(res, err):
+        def _release():
+            # done 发出时线程尚未结束，释放动作必须等到 finished
             try:
                 self._workers.remove(w)
             except ValueError:
                 pass
             w.deleteLater()
+
+        def _done(res, err):
             self._testing = False
             self.btn_test.setEnabled(True)
             if err or not res:
@@ -218,6 +221,7 @@ class ProfileEditorDialog(QDialog):
                 self.lbl_test.setStyleSheet("color: #EF4444;")
 
         w.done.connect(_done)
+        w.finished.connect(_release)
         w.start()
 
     def _save(self):
@@ -1026,15 +1030,20 @@ class TunPage(Page):
         w = FuncWorker(fn, parent=self)
         self._workers.append(w)
 
-        def _cleanup(res, err):
+        def _release():
+            # 必须在 finished 后删除：done 在 run() 内发出，此时线程仍在运行，
+            # 直接 deleteLater 会触发 "QThread: Destroyed while thread is still running"
             try:
                 self._workers.remove(w)
             except ValueError:
                 pass
             w.deleteLater()
+
+        def _cleanup(res, err):
             on_done(res, err)
 
         w.done.connect(_cleanup)
+        w.finished.connect(_release)
         w.start()
         return w
 

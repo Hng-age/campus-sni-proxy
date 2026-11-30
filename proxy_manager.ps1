@@ -8,7 +8,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$Version = "3.5.1"
+$Version = "3.5.2"
 
 # 隐藏控制台中的提权脚本偶发“动作已执行完但 PowerShell 进程不退出”，
 # 会让 GUI 的操作线程一直等待、按钮永久置灰。用硬退出规避该问题。
