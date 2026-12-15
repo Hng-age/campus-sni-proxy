@@ -8,7 +8,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$Version = "3.5.3"
+$Version = "3.5.4"
 
 # 隐藏控制台中的提权脚本偶发“动作已执行完但 PowerShell 进程不退出”，
 # 会让 GUI 的操作线程一直等待、按钮永久置灰。用硬退出规避该问题。
@@ -1480,6 +1480,31 @@ function Start-Tun {
         return $false
     }
 
+    # 等待虚拟网卡真正创建并启用：首次安装 wintun 驱动可能较慢，
+    # 必须确认网卡就绪后才算启动成功，避免“网卡未创建却提示成功”。
+    $nicReady = $false
+    for ($i = 0; $i -lt 40; $i++) {
+        Start-Sleep -Milliseconds 500
+        $nic = Get-NetAdapter -Name $devName -ErrorAction SilentlyContinue
+        if ($nic -and $nic.Status -eq "Up") {
+            $nicReady = $true
+            break
+        }
+        if ($proc.HasExited) { break }
+    }
+    if (-not $nicReady) {
+        Write-Host "  [!!] TUN 虚拟网卡 [$devName] 未能创建或未启用，启动失败" -ForegroundColor Red
+        Write-Host "       常见原因：wintun 驱动缺失或被安全软件拦截、虚拟网卡名称冲突、权限不足" -ForegroundColor DarkGray
+        foreach ($f in @($TunErrFile, $TunLogFile)) {
+            if ((Test-Path $f) -and (Get-Item $f).Length -gt 0) {
+                Get-Content $f -Tail 12 -Encoding UTF8 -ErrorAction SilentlyContinue |
+                    ForEach-Object { Write-Host "       $_" -ForegroundColor DarkGray }
+            }
+        }
+        [void](Stop-Tun)
+        return $false
+    }
+
     if ($setSysProxy) {
         Stop-Watchdog
         Save-OriginalProxyState
@@ -1499,13 +1524,7 @@ function Start-Tun {
         Write-Host "  [OK] 系统代理已同步指向 TUN 混合端口 127.0.0.1:$mixedPort（已启用线路掉线自动关闭 TUN 并恢复直连守护）" -ForegroundColor Green
     }
 
-    Start-Sleep -Milliseconds 500
-    $nic = Get-NetAdapter -Name $devName -ErrorAction SilentlyContinue
-    if ($nic -and $nic.Status -eq "Up") {
-        Write-Host "  [OK] TUN 虚拟网卡 [$devName] 已就绪 (PID $($proc.Id))" -ForegroundColor Green
-    } else {
-        Write-Host "  [OK] TUN 内核已启动 (PID $($proc.Id))，正在等待虚拟网卡路由接管完成" -ForegroundColor Green
-    }
+    Write-Host "  [OK] TUN 虚拟网卡 [$devName] 已就绪 (PID $($proc.Id))" -ForegroundColor Green
     return $true
 }
 

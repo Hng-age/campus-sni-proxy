@@ -908,6 +908,35 @@ def read_tun_pid():
         return None
 
 
+_ADAPTER_CACHE = {}
+_ADAPTER_CACHE_LOCK = threading.Lock()
+
+
+def _adapter_ready(device_name, ttl=5.0):
+    """Return True/False if the TUN adapter is Up, or None when unknown."""
+    name = str(device_name or "").strip()
+    if not name:
+        return None
+    now = time.time()
+    with _ADAPTER_CACHE_LOCK:
+        cached = _ADAPTER_CACHE.get(name)
+        if cached and now - cached[0] < ttl:
+            return cached[1]
+
+    safe = name.replace("'", "''")
+    cmd = [
+        "powershell", "-NoProfile", "-NonInteractive", "-Command",
+        f"$a = Get-NetAdapter -Name '{safe}' -ErrorAction SilentlyContinue; "
+        "if ($a) { $a.Status } else { 'MISSING' }",
+    ]
+    code, out, _err = run_hidden(cmd, timeout=5)
+    text = (out or "").strip().lower()
+    result = (text == "up") if (code == 0 and text) else None
+    with _ADAPTER_CACHE_LOCK:
+        _ADAPTER_CACHE[name] = (now, result)
+    return result
+
+
 def get_tun_status():
     """Poll runtime state of Mihomo TUN core without blocking GUI."""
     cfg = load_tun_config()
@@ -923,6 +952,7 @@ def get_tun_status():
         "pid": pid if alive else None,
         "mode": cfg["mode"],
         "tun_enabled": False,
+        "adapter_ready": None,
         "device_name": cfg.get("device_name", TUN_DEVICE_NAME),
         "fallback_to_direct": bool(cfg.get("fallback_to_direct", True)),
         "active_outbound": "",
@@ -948,6 +978,7 @@ def get_tun_status():
         out["running"] = False
 
     if out["running"]:
+        out["adapter_ready"] = _adapter_ready(out["device_name"])
         try:
             conns = _api_request(api_port, "/connections", timeout=0.6)
             items = conns.get("connections") or []

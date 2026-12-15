@@ -1172,16 +1172,31 @@ class TunPage(Page):
         self._spawn_worker(_job, _done)
 
     def _apply_status_ui(self, st):
+        running = bool(st.get("running"))
+        dev = st.get("device_name", tun_service.TUN_DEVICE_NAME)
+        adapter_ready = st.get("adapter_ready")
+        fallback_active = bool(st.get("fallback_active"))
+        active_out = st.get("active_outbound", "")
+
         if st.get("mihomo_found"):
-            self.lbl_core_badge.setText("Mihomo TUN 内核就绪")
+            if running and adapter_ready is False:
+                self.lbl_core_badge.setText("Mihomo 运行中 · TUN 网卡异常")
+            else:
+                self.lbl_core_badge.setText("Mihomo TUN 内核就绪")
         else:
             self.lbl_core_badge.setText("未找到 Mihomo 内核")
 
-        running = bool(st.get("running"))
-        dev = st.get("device_name", tun_service.TUN_DEVICE_NAME)
-        fallback_active = bool(st.get("fallback_active"))
-        active_out = st.get("active_outbound", "")
-        if running:
+        if running and adapter_ready is False:
+            if self._busy:
+                self.lbl_run_state.setText(f"🟡 TUN 启动中，正在创建虚拟网卡（{dev}）")
+                self.lbl_run_state.setStyleSheet("font-size: 11pt; font-weight: 700; color: #F59E0B;")
+            else:
+                self.lbl_run_state.setText(f"🔴 TUN 内核运行中，但虚拟网卡未创建（{dev}）")
+                self.lbl_run_state.setStyleSheet("font-size: 11pt; font-weight: 700; color: #EF4444;")
+            self.btn_start_tun.setText("🔄 重启 TUN")
+            self.btn_start_tun.setEnabled(not self._busy)
+            self.btn_stop_tun.setEnabled(not self._busy)
+        elif running:
             if fallback_active:
                 self.lbl_run_state.setText(f"🟡 代理已掉线，已自动恢复直连（{dev}）")
                 self.lbl_run_state.setStyleSheet("font-size: 11pt; font-weight: 700; color: #F59E0B;")
