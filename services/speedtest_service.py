@@ -26,15 +26,15 @@ import urllib.request
 
 logger = logging.getLogger(__name__)
 
-USER_AGENT = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/120.0 Safari/537.36"
-)
+# 不使用伪装浏览器 UA：腾讯 EdgeOne 等 CDN 会对浏览器 UA 返回 JS 反爬挑战页
+# （HTTP 200 + text/html + 几百字节），清华 tuna 等镜像则直接 403。
+USER_AGENT = "toci-speedtest/3.5.4"
 
 # --- Download tuning -------------------------------------------------------
 DOWNLOAD_CHUNK = 64 * 1024
 PROBE_BYTES = 16 * 1024
 MAX_DOWNLOAD_BYTES = 30 * 1024 * 1024   # single-stream cap for one run
+MIN_DOWNLOAD_BYTES = 512 * 1024         # below this, treat the run as failed
 DOWNLOAD_DURATION = 6.0
 PROBE_TIMEOUT = 5.0
 DOWNLOAD_TIMEOUT = 12.0
@@ -365,6 +365,13 @@ class SpeedTester:
                     if not data:
                         last_reason = "响应为空"
                         continue
+                    ctype = resp.headers.get("Content-Type", "") or ""
+                    if "text/html" in ctype.lower() or data.lstrip()[:1] == b"<":
+                        last_reason = (f"返回疑似反爬/挑战页"
+                                       f"（{len(data)} 字节，{ctype or '无 Content-Type'}）")
+                        logger.debug("下载候选返回非文件内容 %s: %s",
+                                     url, last_reason)
+                        continue
                     ranged = bool(use_range and code == 206
                                   and resp.headers.get("Content-Range"))
                     reason = (f"HTTP {code}，首包 "
@@ -472,11 +479,19 @@ class SpeedTester:
             return None
 
         elapsed = max(0.05, time.perf_counter() - first_byte_ts)
+
+        # A few hundred bytes that end in EOF are an error page / anti-bot
+        # challenge, not a bandwidth sample: refuse to publish a fake number.
+        if total_bytes < MIN_DOWNLOAD_BYTES and not self._cancelled:
+            self.download_error = (
+                f"下载数据量过小（仅 {total_bytes} 字节 / {elapsed:.2f}s），"
+                "疑似返回错误页或反爬挑战页"
+                + (f"；{error}" if error else "")
+            )
+            return None
+
         mbps = (total_bytes * 8.0 / (1024 * 1024)) / elapsed
 
-        if error and total_bytes < 512 * 1024:
-            self.download_error = error
-            return None
         if error:
             # Partial but still meaningful measurement.
             self.detail["download_warning"] = error
