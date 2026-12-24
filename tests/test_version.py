@@ -5,9 +5,9 @@ import unittest
 class VersionTests(unittest.TestCase):
     """Version and layout checks; deliberately does not import PySide6."""
 
-    def test_version_is_354(self):
+    def test_version_is_355(self):
         from sni_proxy import config
-        self.assertEqual(config.VERSION, "3.5.4")
+        self.assertEqual(config.VERSION, "3.5.5")
 
     def test_version_consistent_across_entry_files(self):
         import json

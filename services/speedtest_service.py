@@ -24,11 +24,13 @@ import time
 import urllib.parse
 import urllib.request
 
+from sni_proxy import config
+
 logger = logging.getLogger(__name__)
 
 # 不使用伪装浏览器 UA：腾讯 EdgeOne 等 CDN 会对浏览器 UA 返回 JS 反爬挑战页
 # （HTTP 200 + text/html + 几百字节），清华 tuna 等镜像则直接 403。
-USER_AGENT = "toci-speedtest/3.5.4"
+USER_AGENT = f"toci-speedtest/{config.VERSION}"
 
 # --- Download tuning -------------------------------------------------------
 DOWNLOAD_CHUNK = 64 * 1024
